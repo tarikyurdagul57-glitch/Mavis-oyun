@@ -1,0 +1,520 @@
+<html lang="tr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Maviş - 2D Platform Oyunu</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&display=swap" rel="stylesheet">
+<style>
+body {
+margin: 0;
+overflow: hidden;
+background: #1a1a1a;
+font-family: 'Fredoka', cursive;
+user-select: none;
+-webkit-user-select: none;
+}
+#gameCanvas {
+display: block;
+margin: 0 auto;
+background: linear-gradient(to bottom, #87CEEB, #E0F6FF);
+box-shadow: 0 0 20px rgba(0,0,0,0.3);
+}
+.ui-panel {
+position: absolute;
+top: 10px;
+left: 10px;
+right: 10px;
+display: flex;
+justify-content: space-between;
+pointer-events: none;
+color: white;
+text-shadow: 2px 2px 0 #000;
+font-size: 24px;
+}
+.controls {
+position: absolute;
+bottom: 20px;
+left: 50%;
+transform: translateX(-50%);
+display: flex;
+gap: 20px;
+z-index: 10;
+}
+.btn {
+background: rgba(255, 255, 255, 0.85);
+border: 4px solid #333;
+border-radius: 15px;
+width: 80px;
+height: 80px;
+display: flex;
+align-items: center;
+justify-content: center;
+font-size: 32px;
+font-weight: bold;
+color: #333;
+box-shadow: 0 5px 0 #333;
+cursor: pointer;
+active: transform translateY(4px);
+}
+.btn:active {
+transform: translateY(4px);
+box-shadow: 0 1px 0 #333;
+}
+#startScreen, #gameOverScreen, #victoryScreen {
+position: absolute;
+top: 0;
+left: 0;
+width: 100%;
+height: 100%;
+background: rgba(0, 0, 0, 0.7);
+display: flex;
+flex-direction: column;
+align-items: center;
+justify-content: center;
+color: white;
+z-index: 20;
+}
+.hidden { display: none !important; }
+.title { font-size: 48px; margin-bottom: 20px; color: #FFD700; text-shadow: 3px 3px 0 #000; }
+.start-btn, .retry-btn {
+background: #FF5722;
+color: white;
+padding: 15px 30px;
+font-size: 28px;
+border-radius: 20px;
+border: 4px solid #fff;
+cursor: pointer;
+box-shadow: 0 5px 0 #904;
+}
+.start-btn:active, .retry-btn:active { transform: translateY(4px); }
+</style>
+</head>
+<body class="flex items-center justify-center h-screen">
+
+<div class="ui-panel">
+<div>Skor: <span id="score">0</span></div>
+<div>Can: <span id="lives">3</span></div>
+<div>Seviye: <span id="level">1</span></div>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<div id="startScreen">
+<h1 class="title">MAVİŞ'İN MACERASI</h1>
+<p style="font-size: 20px; margin-bottom: 30px;">Zıpla, altınları topla, engellerden kaç!</p>
+<div class="start-btn" onclick="startGame()">OYUNA BAŞLA</div>
+</div>
+
+<div id="gameOverScreen" class="hidden">
+<h1 class="title" style="color: #FF5722;">OYUN BİTTİ</h1>
+<p id="finalScore" style="font-size: 24px; margin-bottom: 30px;">Skor: 0</p>
+<div class="retry-btn" onclick="resetGame()">YENİDEN BAŞLA</div>
+</div>
+
+<div id="victoryScreen" class="hidden">
+<h1 class="title" style="color: #4CAF50;">TEBRİKLER!</h1>
+<p style="font-size: 24px; margin-bottom: 30px;">Tüm seviyeleri geçtin!</p>
+<div class="retry-btn" onclick="resetGame()">BAŞA DÖN</div>
+</div>
+
+<div class="controls">
+<div class="btn" id="leftBtn" ontouchstart="moveLeft(true)" ontouchend="moveLeft(false)" onmousedown="moveLeft(true)" onmouseup="moveLeft(false)">←</div>
+<div class="btn" id="rightBtn" ontouchstart="moveRight(true)" ontouchend="moveRight(false)" onmousedown="moveRight(true)" onmouseup="moveRight(false)">→</div>
+<div class="btn" id="jumpBtn" ontouchstart="jump()" onmousedown="jump()">↑</div>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const scoreEl = document.getElementById('score');
+const livesEl = document.getElementById('lives');
+const levelEl = document.getElementById('level');
+const finalScoreEl = document.getElementById('finalScore');
+
+let width = canvas.width = window.innerWidth;
+let height = canvas.height = window.innerHeight;
+
+let score = 0;
+let lives = 3;
+let level = 1;
+let gameActive = false;
+let levelFinished = false;
+
+class Player {
+constructor() {
+this.width = 40;
+this.height = 40;
+this.x = 50;
+this.y = height - 150;
+this.vx = 0;
+this.vy = 0;
+this.speed = 5;
+this.jumpStrength = 14;
+this.onGround = false;
+this.dir = 1;
+this.jumpCount = 0;
+}
+
+draw() {
+ctx.save();
+ctx.translate(this.x + this.width / 2, this.y + this.height / 2);
+if (this.dir === -1) ctx.scale(-1, 1);
+
+// Gövde (Mavi)
+ctx.fillStyle = '#1E88E5';
+ctx.fillRect(-this.width/2+5, -this.height/2+5, this.width-10, this.height-10);
+
+// Göz
+ctx.fillStyle = '#FFFFFF';
+ctx.fillRect(5, -10, 10, 10);
+ctx.fillStyle = '#000000';
+ctx.fillRect(10, -7, 4, 4);
+
+// Gaga
+ctx.fillStyle = '#FFC107';
+ctx.beginPath();
+ctx.moveTo(this.width/2-5, -2);
+ctx.lineTo(this.width/2+10, 5);
+ctx.lineTo(this.width/2-5, 12);
+ctx.fill();
+
+// Kanat
+ctx.fillStyle = '#1565C0';
+ctx.beginPath();
+ctx.ellipse(0, 5, 12, 6, 0, 0, Math.PI * 2);
+ctx.fill();
+
+ctx.restore();
+}
+
+update() {
+this.x += this.vx;
+
+// Ekran Sınırları
+if (this.x < 0) this.x = 0;
+if (this.x + this.width > width) this.x = width - this.width;
+
+this.vy += 0.6; // Yerçekimi
+this.y += this.vy;
+
+this.onGround = false;
+
+// Zemin Kontrolü
+if (this.y + this.height > height - 40) {
+this.y = height - 40 - this.height;
+this.vy = 0;
+this.onGround = true;
+this.jumpCount = 0;
+}
+
+// Platform Çarpışmaları
+platforms.forEach(plat => {
+if (this.x < plat.x + plat.width &&
+this.x + this.width > plat.x &&
+this.y + this.height > plat.y &&
+this.y + this.height - this.vy <= plat.y + 10) {
+
+this.y = plat.y - this.height;
+this.vy = 0;
+this.onGround = true;
+this.jumpCount = 0;
+}
+});
+
+// Düşme kontrolü
+if (this.y > height) {
+loseLife();
+}
+}
+
+jump() {
+if (this.onGround || this.jumpCount < 2) {
+this.vy = -this.jumpStrength;
+this.onGround = false;
+this.jumpCount++;
+}
+}
+}
+
+class Platform {
+constructor(x, y, width, height) {
+this.x = x;
+this.y = y;
+this.width = width;
+this.height = height;
+}
+
+draw() {
+ctx.fillStyle = '#8D6E63';
+ctx.fillRect(this.x, this.y, this.width, this.height);
+// Çimen efekti
+ctx.fillStyle = '#66BB6A';
+ctx.fillRect(this.x, this.y, this.width, 8);
+}
+}
+
+class Coin {
+constructor(x, y) {
+this.x = x;
+this.y = y;
+this.radius = 12;
+}
+
+draw() {
+ctx.fillStyle = '#FFD700';
+ctx.beginPath();
+ctx.arc(this.x + 10, this.y + 10, this.radius, 0, Math.PI * 2);
+ctx.fill();
+ctx.strokeStyle = '#FFA000';
+ctx.lineWidth = 2;
+ctx.stroke();
+}
+}
+
+class Enemy {
+constructor(x, y, range) {
+this.x = x;
+this.y = y;
+this.startX = x;
+this.range = range;
+this.speed = 2;
+this.vx = this.speed;
+this.width = 30;
+this.height = 30;
+}
+
+draw() {
+ctx.fillStyle = '#E53935';
+ctx.fillRect(this.x, this.y, this.width, this.height);
+ctx.fillStyle = '#FF8A80';
+ctx.fillRect(this.x+5, this.y+5, 5, 5);
+ctx.fillRect(this.x+20, this.y+5, 5, 5);
+ctx.fillStyle = '#FFF';
+ctx.fillRect(this.x+8, this.y+20, 14, 4);
+}
+
+update() {
+this.x += this.vx;
+if (Math.abs(this.x - this.startX) > this.range) {
+this.vx = -this.vx;
+}
+}
+}
+
+let player = new Player();
+let platforms = [];
+let coins = [];
+let enemies = [];
+let flag = { x: 0, y: 0, w: 30, h: 60 };
+
+function initLevel(lvl) {
+platforms = [];
+coins = [];
+enemies = [];
+
+// Zemin platformu
+platforms.push(new Platform(0, height - 40, width, 40));
+
+if (lvl === 1) {
+platforms.push(new Platform(200, height - 150, 200, 20));
+platforms.push(new Platform(500, height - 250, 200, 20));
+platforms.push(new Platform(200, height - 350, 200, 20));
+platforms.push(new Platform(700, height - 450, 300, 20));
+
+coins.push(new Coin(250, height - 190));
+coins.push(new Coin(550, height - 290));
+coins.push(new Coin(750, height - 490));
+
+enemies.push(new Enemy(50, height - 80, 100));
+enemies.push(new Enemy(520, height - 290, 80));
+
+flag.x = width - 100;
+flag.y = height - 510;
+} else if (lvl === 2) {
+platforms.push(new Platform(150, height - 180, 150, 20));
+platforms.push(new Platform(400, height - 120, 150, 20));
+platforms.push(new Platform(650, height - 220, 200, 20));
+platforms.push(new Platform(400, height - 320, 180, 20));
+platforms.push(new Platform(150, height - 420, 150, 20));
+platforms.push(new Platform(600, height - 480, 250, 20));
+
+coins.push(new Coin(200, height - 220));
+coins.push(new Coin(700, height - 260));
+coins.push(new Coin(450, height - 360));
+
+enemies.push(new Enemy(420, height - 160, 50));
+enemies.push(new Enemy(650, height - 260, 100));
+
+flag.x = width - 100;
+flag.y = height - 540;
+}
+
+player.x = 50;
+player.y = height - 150;
+player.vx = 0;
+player.vy = 0;
+levelFinished = false;
+}
+
+function startGame() {
+document.getElementById('startScreen').classList.add('hidden');
+score = 0;
+lives = 3;
+level = 1;
+scoreEl.innerText = score;
+livesEl.innerText = lives;
+levelEl.innerText = level;
+initLevel(level);
+gameActive = true;
+animate();
+}
+
+function resetGame() {
+document.getElementById('gameOverScreen').classList.add('hidden');
+document.getElementById('victoryScreen').classList.add('hidden');
+startGame();
+}
+
+function loseLife() {
+lives--;
+livesEl.innerText = lives;
+if (lives <= 0) {
+gameActive = false;
+finalScoreEl.innerText = 'Skor: ' + score;
+document.getElementById('gameOverScreen').classList.remove('hidden');
+} else {
+player.x = 50;
+player.y = height - 150;
+player.vx = 0;
+player.vy = 0;
+}
+}
+
+function moveLeft(isMoving) {
+player.vx = isMoving ? -player.speed : 0;
+if (isMoving) player.dir = -1;
+}
+
+function moveRight(isMoving) {
+player.vx = isMoving ? player.speed : 0;
+if (isMoving) player.dir = 1;
+}
+
+function jump() {
+player.jump();
+}
+
+// Klavye Kontrolleri
+window.addEventListener('keydown', (e) => {
+if (!gameActive) return;
+if (e.key === 'ArrowLeft' || e.key === 'a') moveLeft(true);
+if (e.key === 'ArrowRight' || e.key === 'd') moveRight(true);
+if (e.key === 'ArrowUp' || e.key === 'w' || e.key === ' ') jump();
+});
+
+window.addEventListener('keyup', (e) => {
+if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'ArrowRight' || e.key === 'd') {
+player.vx = 0;
+}
+});
+
+function animate() {
+if (!gameActive) return;
+
+ctx.clearRect(0, 0, width, height);
+
+// Arka plan gökyüzü degradeleri
+let grad = ctx.createLinearGradient(0, 0, 0, height);
+grad.addColorStop(0, '#87CEEB');
+grad.addColorStop(1, '#FFFFFF');
+ctx.fillStyle = grad;
+ctx.fillRect(0, 0, width, height);
+
+// Bulutlar
+ctx.fillStyle = 'rgba(255,255,255,0.7)';
+ctx.beginPath();
+ctx.arc(100, 80, 40, 0, Math.PI2);
+ctx.arc(140, 70, 50, 0, Math.PI2);
+ctx.arc(180, 80, 40, 0, Math.PI*2);
+ctx.fill();
+
+// Bitiş Bayrağı
+ctx.fillStyle = '#616161';
+ctx.fillRect(flag.x, flag.y, 5, flag.h);
+ctx.fillStyle = '#F44336';
+ctx.beginPath();
+ctx.moveTo(flag.x+5, flag.y);
+ctx.lineTo(flag.x+40, flag.y+15);
+ctx.lineTo(flag.x+5, flag.y+30);
+ctx.fill();
+
+player.update();
+player.draw();
+
+platforms.forEach(plat => plat.draw());
+
+// Altın Toplama
+coins.forEach((coin, index) => {
+coin.draw();
+if (player.x < coin.x + 20 &&
+player.x + player.width > coin.x &&
+player.y < coin.y + 20 &&
+player.y + player.height > coin.y) {
+
+coins.splice(index, 1);
+score += 10;
+scoreEl.innerText = score;
+}
+});
+
+// Düşmanlar
+enemies.forEach(enemy => {
+enemy.update();
+enemy.draw();
+
+if (player.x < enemy.x + enemy.width &&
+player.x + player.width > enemy.x &&
+player.y < enemy.y + enemy.height &&
+player.y + player.height > enemy.y) {
+
+// Üzerine zıpladıysa düşmanı öldür
+if (player.vy > 0 && player.y + player.height - player.vy <= enemy.y + 10) {
+enemies.splice(enemies.indexOf(enemy), 1);
+player.vy = -10;
+score += 20;
+scoreEl.innerText = score;
+} else {
+loseLife();
+}
+}
+});
+
+// Seviye İlerleme
+if (player.x > flag.x - 30 && player.x < flag.x + flag.w &&
+player.y > flag.y && player.y < flag.y + flag.h && !levelFinished) {
+
+levelFinished = true;
+level++;
+if (level > 2) {
+gameActive = false;
+document.getElementById('victoryScreen').classList.remove('hidden');
+} else {
+levelEl.innerText = level;
+setTimeout(() => initLevel(level), 1000);
+}
+}
+
+requestAnimationFrame(animate);
+}
+
+window.addEventListener('resize', () => {
+width = canvas.width = window.innerWidth;
+height = canvas.height = window.innerHeight;
+if (gameActive) initLevel(level);
+});
+</script>
+</body>
+</html>
